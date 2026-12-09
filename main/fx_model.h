@@ -25,7 +25,15 @@ typedef enum {
     FX_SCREEN_CONVERT = 0,   // main converter
     FX_SCREEN_PICK_PAIR,     // settings step 1: choose MYR or KRW
     FX_SCREEN_EDIT_RATE,     // settings step 2: adjust that pair's rate
+    FX_SCREEN_MENU,          // hold-OK menu: change pair/rate, home, back
 } fx_screen_t;
+
+typedef enum {
+    FX_MENU_SETTINGS = 0,    // "Change pair / rate"
+    FX_MENU_HOME,            // leave the converter for the launcher
+    FX_MENU_BACK,            // close the menu
+    FX_MENU_COUNT,
+} fx_menu_row_t;
 
 typedef enum {
     FX_IN_UP_PRESS = 0,      // key went down: one step right away
@@ -44,6 +52,7 @@ typedef enum {
 #define FX_EFFECT_REDRAW  (1u << 0)  // redraw the current screen's values
 #define FX_EFFECT_SCREEN  (1u << 1)  // the visible screen changed: load and redraw it
 #define FX_EFFECT_SAVE    (1u << 2)  // persist rates and the selected pair
+#define FX_EFFECT_EXIT    (1u << 3)  // leave the converter and show the home screen
 
 #define FX_AMOUNT_MAX      9999999u
 #define FX_RATE_TICKS_MIN  1u
@@ -66,12 +75,17 @@ typedef struct {
     uint32_t rate[FX_PAIR_COUNT];            // saved rates
     fx_pair_t edit_pair;                     // pair being chosen / edited in settings
     uint32_t edit_rate;                      // unsaved rate while editing
+    uint8_t menu_row;                        // highlighted row on the hold-OK menu
     int8_t hold_dir;                         // +1 UP held, -1 DOWN held, 0 none
     uint32_t hold_count;                     // repeats since the hold started
 } fx_app_t;
 
 const fx_pair_info_t *fx_pair_info(fx_pair_t pair);
 uint32_t fx_step_value(uint8_t step_idx);
+
+// Called by the launcher when the converter is opened: start on the converter
+// screen with no key held. Amounts, steps and rates are kept.
+void fx_app_open(fx_app_t *app);
 
 // Defaults: MYR pair, placeholder rates, per-pair default amount and step.
 void fx_app_init(fx_app_t *app);

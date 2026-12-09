@@ -88,13 +88,15 @@ static void test_settings_flow(void) {
     fx_app_t app;
     fx_app_init(&app);
 
-    // OK long opens the pair picker on the current pair
+    // OK long opens the menu on its first row; OK there opens the pair picker
     uint32_t fx = fx_app_handle(&app, FX_IN_OK_LONG);
     assert(fx & FX_EFFECT_SCREEN);
-    assert(app.screen == FX_SCREEN_PICK_PAIR && app.edit_pair == FX_PAIR_MYR);
+    assert(app.screen == FX_SCREEN_MENU && app.menu_row == FX_MENU_SETTINGS);
     // The release after the long press is not a command
     assert(fx_app_handle(&app, FX_IN_RELEASE) == FX_EFFECT_NONE);
-    assert(app.screen == FX_SCREEN_PICK_PAIR);
+    assert(app.screen == FX_SCREEN_MENU);
+    fx_app_handle(&app, FX_IN_OK_CLICK);
+    assert(app.screen == FX_SCREEN_PICK_PAIR && app.edit_pair == FX_PAIR_MYR);
 
     // DOWN picks KRW, clamped; holding does not repeat on this screen
     fx_app_handle(&app, FX_IN_DOWN_PRESS);
@@ -122,6 +124,7 @@ static void test_settings_flow(void) {
 
     // Full flow: pick KRW, set rate, save -> converter shows KRW
     fx_app_handle(&app, FX_IN_OK_LONG);
+    fx_app_handle(&app, FX_IN_OK_CLICK);
     fx_app_handle(&app, FX_IN_DOWN_PRESS);
     fx_app_handle(&app, FX_IN_OK_CLICK);
     fx_app_handle(&app, FX_IN_UP_PRESS);
@@ -135,6 +138,7 @@ static void test_settings_flow(void) {
     // Switching back to MYR keeps both amounts
     app.amount[FX_PAIR_KRW] = 25000;
     fx_app_handle(&app, FX_IN_OK_LONG);
+    fx_app_handle(&app, FX_IN_OK_CLICK);
     fx_app_handle(&app, FX_IN_UP_PRESS);
     assert(app.edit_pair == FX_PAIR_MYR);
     fx_app_handle(&app, FX_IN_OK_DOUBLE);     // merged double tap confirms once
@@ -145,9 +149,45 @@ static void test_settings_flow(void) {
     // Rate clamps
     fx_app_handle(&app, FX_IN_OK_LONG);
     fx_app_handle(&app, FX_IN_OK_CLICK);
+    fx_app_handle(&app, FX_IN_OK_CLICK);
     app.edit_rate = FX_RATE_TICKS_MIN;
     assert(fx_app_handle(&app, FX_IN_DOWN_PRESS) == FX_EFFECT_NONE);
     assert(app.edit_rate == FX_RATE_TICKS_MIN);
+}
+
+static void test_menu(void) {
+    fx_app_t app;
+    fx_app_init(&app);
+    app.amount[FX_PAIR_MYR] = 42;
+
+    // Rows clamp at both ends; holding does not repeat
+    fx_app_handle(&app, FX_IN_OK_LONG);
+    assert(fx_app_handle(&app, FX_IN_UP_PRESS) == FX_EFFECT_NONE);
+    fx_app_handle(&app, FX_IN_DOWN_PRESS);
+    assert(app.menu_row == FX_MENU_HOME);
+    fx_app_handle(&app, FX_IN_DOWN_PRESS);
+    assert(app.menu_row == FX_MENU_BACK);
+    assert(fx_app_handle(&app, FX_IN_DOWN_PRESS) == FX_EFFECT_NONE);
+    fx_app_handle(&app, FX_IN_DOWN_LONG);
+    assert(fx_app_repeat_delay_ms(&app) == 0);
+
+    // Back closes the menu
+    fx_app_handle(&app, FX_IN_OK_CLICK);
+    assert(app.screen == FX_SCREEN_CONVERT);
+
+    // OK long on the menu also closes it
+    fx_app_handle(&app, FX_IN_OK_LONG);
+    fx_app_handle(&app, FX_IN_OK_LONG);
+    assert(app.screen == FX_SCREEN_CONVERT);
+
+    // Home exits; reopening starts on the converter with the amount kept
+    fx_app_handle(&app, FX_IN_OK_LONG);
+    assert(app.menu_row == FX_MENU_SETTINGS);   // menu always opens on the first row
+    fx_app_handle(&app, FX_IN_DOWN_PRESS);
+    uint32_t fx = fx_app_handle(&app, FX_IN_OK_CLICK);
+    assert(fx == FX_EFFECT_EXIT);
+    fx_app_open(&app);
+    assert(app.screen == FX_SCREEN_CONVERT && app.amount[FX_PAIR_MYR] == 42);
 }
 
 static void test_restore(void) {
@@ -168,6 +208,7 @@ int main(void) {
     test_amount_steps_and_clamp();
     test_hold_repeat();
     test_settings_flow();
+    test_menu();
     test_restore();
     printf("test_fx_model: PASS\n");
     return 0;

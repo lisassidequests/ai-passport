@@ -5,6 +5,7 @@ idf_component_register(
          "fx_model.c"
          "fx_store.c"
          "fx_ui.c"
+         "home_ui.c"
     INCLUDE_DIRS "."
     REQUIRES bsp esp_hw_support esp_timer nvs_flash
 )

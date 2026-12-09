@@ -6,6 +6,9 @@ saved to flash (NVS) and survive a reboot. No Wi-Fi is used.
 
 ## Screens and buttons
 
+**Home** (shown at boot): a list of the apps in this firmware, currently just
+**Currency**. UP / DOWN moves, OK opens the app.
+
 **Converter**: currency pair at the top, the foreign amount large in the middle,
 the SGD result below it, the step size, and the rate in small text at the bottom.
 Battery percentage is in the top-right corner.
@@ -15,9 +18,13 @@ Battery percentage is in the top-right corner.
 | UP / DOWN press | Add / subtract the current step |
 | UP / DOWN hold | Keep changing, faster the longer it is held |
 | OK click | Cycle the step: 1, 10, 100, 1000 |
-| OK hold | Open settings |
+| OK hold | Open the menu |
 
-**Settings** has two steps:
+**Menu**: three rows, **Pair / rate**, **Home** and **Back**. UP / DOWN picks a
+row, OK selects it, OK hold closes the menu. Home returns to the home screen; the
+converter keeps its amounts while you are away.
+
+**Pair / rate** settings have two steps:
 
 1. **Choose pair**: UP / DOWN picks MYR or KRW, OK goes on, OK hold cancels.
 2. **Set rate**: UP / DOWN changes the rate by 0.0001 SGD (holding speeds up to
@@ -45,4 +52,6 @@ image is written to `build/FoloToy-AI-Passport-full.bin`.
   `tests/test_fx_model.c`)
 - `main/fx_store.c`: NVS persistence on a worker task
 - `main/fx_ui.c`: the three LVGL screens, built once and never deleted
-- `main/main.c`: startup, button queue and the app task
+- `main/home_ui.c`, `main/home_nav.h`: the home screen and its list cursor
+  (host-tested in `tests/test_home_nav.c`)
+- `main/main.c`: startup, button queue, the app task and the app list

@@ -1,11 +1,19 @@
-// main/main.c -- FoloToy AI Passport currency converter (MYR / KRW to SGD).
+// main/main.c -- FoloToy AI Passport apps: a home screen plus the
+// currency converter (MYR / KRW to SGD).
 //
 // Controls
+//   Home screen (shown at boot)
+//     UP / DOWN           move through the app list
+//     OK click            open the highlighted app
 //   Converter screen
 //     UP / DOWN press     change the amount by the current step
 //     UP / DOWN hold      keep changing, faster the longer it is held
 //     OK click            cycle the step: 1, 10, 100, 1000
-//     OK hold             open settings (choose pair, then set its rate)
+//     OK hold             open the menu: Pair / rate, Home, Back
+//   Menu
+//     UP / DOWN           pick a row
+//     OK click            select it (Home returns to the home screen)
+//     OK hold             close the menu
 //   Choose pair screen
 //     UP / DOWN           pick MYR or KRW
 //     OK click            go on to that pair's rate
@@ -14,6 +22,9 @@
 //     UP / DOWN (hold)    adjust the rate by 0.0001 (holding speeds up 10x, 100x)
 //     OK click            save to flash and show that pair on the converter
 //     OK hold             cancel without saving
+//
+// Adding an app: implement its screens and state like fx_*, add a row to APPS[]
+// and route input to it while it is the active app.
 //
 // Threading
 //   Button callbacks run on the shared esp_timer task and only enqueue an event.
@@ -28,6 +39,8 @@
 #include "fx_model.h"
 #include "fx_store.h"
 #include "fx_ui.h"
+#include "home_nav.h"
+#include "home_ui.h"
 #include "key_guard.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
@@ -52,6 +65,17 @@ static QueueHandle_t s_input_queue;
 static volatile bool s_input_ready;
 static bool s_battery_ok;
 static fx_app_t s_app;   // owned by app_task after startup
+
+// Apps listed on the home screen, in order.
+typedef enum {
+    APP_CONVERTER = 0,
+    APP_COUNT,
+} app_id_t;
+static const char *const APP_NAMES[APP_COUNT] = {
+    [APP_CONVERTER] = "Currency",
+};
+static home_nav_t s_home;
+static bool s_in_home = true;   // owned by app_task after startup
 
 // See the long comment in key_guard.h: after a deep-sleep key wake the waking key
 // is still held during boot; swallow its events until it is released.
@@ -82,9 +106,49 @@ static bool map_input(const input_event_t *in, fx_input_t *out) {
     return false;
 }
 
+static void show_home(void) {
+    s_in_home = true;
+    if (!bsp_lvgl_lock(LVGL_LOCK_MS)) return;
+    home_ui_render(s_home.selected, true);
+    bsp_lvgl_unlock();
+}
+
+static void open_app(app_id_t app) {
+    switch (app) {
+    case APP_CONVERTER:
+        s_in_home = false;
+        fx_app_open(&s_app);
+        if (!bsp_lvgl_lock(LVGL_LOCK_MS)) return;
+        fx_ui_render(&s_app, true, fx_store_has_error());
+        bsp_lvgl_unlock();
+        break;
+    case APP_COUNT:
+        break;
+    }
+}
+
+// Home screen input: UP/DOWN act on press so quick taps are never merged away;
+// OK opens on click (or a merged double click).
+static void home_input(const input_event_t *in) {
+    if (in->event == BSP_BTN_PRESS && in->btn != BSP_BTN_OK) {
+        if (home_nav_move(&s_home, in->btn == BSP_BTN_UP ? 1 : -1) &&
+            bsp_lvgl_lock(LVGL_LOCK_MS)) {
+            home_ui_render(s_home.selected, false);
+            bsp_lvgl_unlock();
+        }
+    } else if (in->btn == BSP_BTN_OK &&
+               (in->event == BSP_BTN_CLICK || in->event == BSP_BTN_DOUBLE)) {
+        open_app((app_id_t)s_home.selected);
+    }
+}
+
 static void apply(fx_input_t input) {
     const uint32_t fx = fx_app_handle(&s_app, input);
     if (fx & FX_EFFECT_SAVE) fx_store_request_save(&s_app);
+    if (fx & FX_EFFECT_EXIT) {
+        show_home();
+        return;
+    }
     if (!(fx & (FX_EFFECT_REDRAW | FX_EFFECT_SCREEN))) return;
     if (!bsp_lvgl_lock(LVGL_LOCK_MS)) return;
     fx_ui_render(&s_app, (fx & FX_EFFECT_SCREEN) != 0, fx_store_has_error());
@@ -95,6 +159,7 @@ static void refresh_battery(void) {
     const int soc = s_battery_ok ? bsp_battery_soc() : -1;
     if (!bsp_lvgl_lock(LVGL_LOCK_MS)) return;
     fx_ui_set_battery(soc);
+    home_ui_set_battery(soc);
     bsp_lvgl_unlock();
 }
 
@@ -108,14 +173,18 @@ static void app_task(void *arg) {
         const int64_t now = esp_timer_get_time();
         int64_t wait_ms = (next_battery_us - now) / 1000;
         if (wait_ms < 0) wait_ms = 0;
-        const uint32_t repeat_ms = fx_app_repeat_delay_ms(&s_app);
+        const uint32_t repeat_ms = s_in_home ? 0 : fx_app_repeat_delay_ms(&s_app);
         if (repeat_ms && repeat_ms < wait_ms) wait_ms = repeat_ms;
 
         input_event_t in;
         if (xQueueReceive(s_input_queue, &in, pdMS_TO_TICKS(wait_ms)) == pdTRUE) {
             fx_input_t input;
-            if (map_input(&in, &input)) apply(input);
-        } else if (fx_app_repeat_delay_ms(&s_app)) {
+            if (s_in_home) {
+                home_input(&in);
+            } else if (map_input(&in, &input)) {
+                apply(input);
+            }
+        } else if (!s_in_home && fx_app_repeat_delay_ms(&s_app)) {
             apply(FX_IN_REPEAT);
         }
 
@@ -126,7 +195,8 @@ static void app_task(void *arg) {
 
         // A save that fails in the background shows up on the converter.
         const bool store_error = fx_store_has_error();
-        if (store_error != last_store_error && s_app.screen == FX_SCREEN_CONVERT &&
+        if (store_error != last_store_error && !s_in_home &&
+            s_app.screen == FX_SCREEN_CONVERT &&
             bsp_lvgl_lock(LVGL_LOCK_MS)) {
             fx_ui_render(&s_app, false, store_error);
             bsp_lvgl_unlock();
@@ -178,7 +248,9 @@ void app_main(void) {
         return;
     }
     fx_ui_create();
-    fx_ui_render(&s_app, true, fx_store_has_error());
+    home_nav_init(&s_home, APP_COUNT);
+    home_ui_create(APP_NAMES, APP_COUNT);
+    home_ui_render(s_home.selected, true);   // boot into the home screen
     bsp_lvgl_unlock();
     refresh_battery();
 

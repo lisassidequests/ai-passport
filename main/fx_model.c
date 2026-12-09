@@ -37,6 +37,12 @@ void fx_app_init(fx_app_t *app) {
     }
 }
 
+void fx_app_open(fx_app_t *app) {
+    app->screen = FX_SCREEN_CONVERT;
+    app->hold_dir = 0;
+    app->hold_count = 0;
+}
+
 static bool rate_valid(uint32_t r) {
     return r >= FX_RATE_TICKS_MIN && r <= FX_RATE_TICKS_MAX;
 }
@@ -99,6 +105,13 @@ static uint32_t step(fx_app_t *app, int dir, uint32_t mult) {
         app->edit_rate = clamp_add(before, dir, mult, FX_RATE_TICKS_MIN, FX_RATE_TICKS_MAX);
         return app->edit_rate != before ? FX_EFFECT_REDRAW : FX_EFFECT_NONE;
     }
+    case FX_SCREEN_MENU: {
+        // UP moves to the row above, DOWN below; clamped, never wraps.
+        uint8_t before = app->menu_row;
+        if (dir > 0 && app->menu_row > 0) app->menu_row--;
+        if (dir < 0 && app->menu_row + 1 < FX_MENU_COUNT) app->menu_row++;
+        return app->menu_row != before ? FX_EFFECT_REDRAW : FX_EFFECT_NONE;
+    }
     }
     return FX_EFFECT_NONE;
 }
@@ -121,6 +134,17 @@ static uint32_t ok_click(fx_app_t *app) {
         app->rate[app->edit_pair] = app->edit_rate;
         app->pair = app->edit_pair;
         return go(app, FX_SCREEN_CONVERT) | FX_EFFECT_SAVE;
+    case FX_SCREEN_MENU:
+        if (app->menu_row == FX_MENU_SETTINGS) {
+            app->edit_pair = app->pair;
+            return go(app, FX_SCREEN_PICK_PAIR);
+        }
+        if (app->menu_row == FX_MENU_HOME) {
+            stop_hold(app);
+            app->screen = FX_SCREEN_CONVERT;   // reopen on the converter next time
+            return FX_EFFECT_EXIT;
+        }
+        return go(app, FX_SCREEN_CONVERT);
     }
     return FX_EFFECT_NONE;
 }
@@ -133,7 +157,10 @@ uint32_t fx_app_handle(fx_app_t *app, fx_input_t input) {
         return step(app, input == FX_IN_UP_PRESS ? 1 : -1, 1);
     case FX_IN_UP_LONG:
     case FX_IN_DOWN_LONG:
-        if (app->screen == FX_SCREEN_PICK_PAIR) return FX_EFFECT_NONE;  // two rows: no repeat
+        // Short lists do not repeat.
+        if (app->screen == FX_SCREEN_PICK_PAIR || app->screen == FX_SCREEN_MENU) {
+            return FX_EFFECT_NONE;
+        }
         app->hold_dir = input == FX_IN_UP_LONG ? 1 : -1;
         app->hold_count = 0;
         return FX_EFFECT_NONE;
@@ -159,10 +186,10 @@ uint32_t fx_app_handle(fx_app_t *app, fx_input_t input) {
         return ok_click(app);
     case FX_IN_OK_LONG:
         if (app->screen == FX_SCREEN_CONVERT) {
-            app->edit_pair = app->pair;
-            return go(app, FX_SCREEN_PICK_PAIR);
+            app->menu_row = FX_MENU_SETTINGS;
+            return go(app, FX_SCREEN_MENU);
         }
-        return go(app, FX_SCREEN_CONVERT);   // cancel settings without saving
+        return go(app, FX_SCREEN_CONVERT);   // close the menu / cancel settings without saving
     }
     return FX_EFFECT_NONE;
 }

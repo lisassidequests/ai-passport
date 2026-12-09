@@ -10,14 +10,8 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "ui_theme.h"
 
-#define COLOR_BG      0x10141F
-#define COLOR_PANEL   0x1E2433
-#define COLOR_TEXT    0xF2F4F8
-#define COLOR_MUTED   0x8A93A6
-#define COLOR_ACCENT  0x4FD1C5
-#define COLOR_SGD     0x9AE6B4
-#define COLOR_WARN    0xF6AD55
 
 // Converter
 static lv_obj_t *s_conv_scr;
@@ -34,6 +28,11 @@ static lv_obj_t *s_hint;
 static lv_obj_t *s_pick_scr;
 static lv_obj_t *s_pick_row[FX_PAIR_COUNT];
 static lv_obj_t *s_pick_label[FX_PAIR_COUNT];
+
+// Hold-OK menu
+static lv_obj_t *s_menu_scr;
+static lv_obj_t *s_menu_row[FX_MENU_COUNT];
+static lv_obj_t *s_menu_label[FX_MENU_COUNT];
 
 // Rate editor
 static lv_obj_t *s_edit_scr;
@@ -109,6 +108,40 @@ static void build_picker(void) {
     lv_label_set_text(h2, "OK: next   Hold OK: cancel");
 }
 
+static lv_obj_t *row_new(lv_obj_t *parent, int y, int h, const char *text, lv_obj_t **label) {
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(row, 180, h);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_t *l = lv_label_create(row);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    *label = l;
+    return row;
+}
+
+static void build_menu(void) {
+    static const char *const ROWS[FX_MENU_COUNT] = {
+        [FX_MENU_SETTINGS] = "Pair / rate",
+        [FX_MENU_HOME]     = LV_SYMBOL_HOME "  Home",
+        [FX_MENU_BACK]     = "Back",
+    };
+    s_menu_scr = screen_new();
+    lv_obj_t *title = label_new(s_menu_scr, &lv_font_montserrat_20, COLOR_TEXT, 40);
+    lv_label_set_text(title, "Menu");
+    for (int i = 0; i < FX_MENU_COUNT; i++) {
+        s_menu_row[i] = row_new(s_menu_scr, 84 + i * 56, 46, ROWS[i], &s_menu_label[i]);
+    }
+    lv_obj_t *h1 = label_new(s_menu_scr, &lv_font_montserrat_14, COLOR_MUTED, 260);
+    lv_label_set_text(h1, "UP / DOWN: choose");
+    lv_obj_t *h2 = label_new(s_menu_scr, &lv_font_montserrat_14, COLOR_MUTED, 280);
+    lv_label_set_text(h2, "OK: select   Hold OK: back");
+}
+
 static void build_editor(void) {
     s_edit_scr = screen_new();
     lv_obj_t *title = label_new(s_edit_scr, &lv_font_montserrat_20, COLOR_TEXT, 40);
@@ -129,6 +162,7 @@ static void build_editor(void) {
 void fx_ui_create(void) {
     build_converter();
     build_picker();
+    build_menu();
     build_editor();
 }
 
@@ -172,7 +206,7 @@ static void render_converter(const fx_app_t *app, bool store_error) {
     lv_label_set_text(s_rate, buf);
 
     // The hint line doubles as the storage warning so the rate line never overflows.
-    lv_label_set_text(s_hint, store_error ? "Rate NOT saved to flash" : "Hold OK: rate / pair");
+    lv_label_set_text(s_hint, store_error ? "Rate NOT saved to flash" : "Hold OK: menu");
     lv_obj_set_style_text_color(s_hint,
         lv_color_hex(store_error ? COLOR_WARN : COLOR_MUTED), 0);
 }
@@ -184,6 +218,14 @@ static void render_picker(const fx_app_t *app) {
             lv_color_hex(sel ? COLOR_ACCENT : COLOR_PANEL), 0);
         lv_obj_set_style_text_color(s_pick_label[i],
             lv_color_hex(sel ? COLOR_BG : COLOR_TEXT), 0);
+    }
+}
+
+static void render_menu(const fx_app_t *app) {
+    for (int i = 0; i < FX_MENU_COUNT; i++) {
+        const bool sel = app->menu_row == i;
+        lv_obj_set_style_bg_color(s_menu_row[i], lv_color_hex(sel ? COLOR_ACCENT : COLOR_PANEL), 0);
+        lv_obj_set_style_text_color(s_menu_label[i], lv_color_hex(sel ? COLOR_BG : COLOR_TEXT), 0);
     }
 }
 
@@ -201,6 +243,7 @@ void fx_ui_render(const fx_app_t *app, bool load_screen, bool store_error) {
     case FX_SCREEN_CONVERT:   render_converter(app, store_error); scr = s_conv_scr; break;
     case FX_SCREEN_PICK_PAIR: render_picker(app);                 scr = s_pick_scr; break;
     case FX_SCREEN_EDIT_RATE: render_editor(app);                 scr = s_edit_scr; break;
+    case FX_SCREEN_MENU:      render_menu(app);                   scr = s_menu_scr; break;
     }
     if (load_screen) lv_screen_load(scr);
 }
